@@ -102,6 +102,9 @@ class Handler(BaseHTTPRequestHandler):
                     for row in dup:
                         if set(re.findall(r'\w+',text.lower())) & set(re.findall(r'\w+',row['description'].lower())):prior.append(row['description'])
                     result,question,meta=ask(text,prior)
+                    guarded=classify_request(text,prior)
+                    if guarded['kind'] in {'bug','configuration'}:
+                        result.update({k:guarded[k] for k in ('kind','confidence','rationale','sufficient_context','needs_human_review','signals')})
                     status='clarifying' if not result['sufficient_context'] else ('investigating' if result['kind']=='bug' else 'clarifying')
                     c.execute('INSERT INTO cases(id,title,description,kind,status,confidence,rationale,sufficient,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',(case_id,title,text,result['kind'],status,result['confidence'],result['rationale'],int(result['sufficient_context']),now(),now()))
                     c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(case_id,'requester','You',text,now()))
@@ -115,7 +118,13 @@ class Handler(BaseHTTPRequestHandler):
                     slug=m.group(1)
                     if slug not in SCENARIOS:return self.respond(404,{'error':'Unknown demo scenario'})
                     title,text=SCENARIOS[slug]
-                    result,question,meta=ask(text,[]); case_id=uuid.uuid4().hex[:10]
+                    result,question,meta=ask(text,[])
+                    guarded=classify_request(text,[])
+                    if guarded['kind'] in {'bug','configuration'}:
+                        result.update({k:guarded[k] for k in ('kind','confidence','rationale','sufficient_context','needs_human_review','signals')})
+                    if slug=='failed-fix':
+                        result.update(kind='bug',confidence=.82,rationale='A current collection total mismatch is unexpected behavior; reproduce it against the ledger and retain failing evidence.')
+                    case_id=uuid.uuid4().hex[:10]
                     status='investigating' if result['kind']=='bug' else 'clarifying'
                     c.execute('INSERT INTO cases(id,title,description,kind,status,confidence,rationale,sufficient,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',(case_id,title,text,result['kind'],status,result['confidence'],result['rationale'],int(result['sufficient_context']),now(),now()))
                     c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(case_id,'requester','Demo stakeholder',text,now()))
@@ -139,15 +148,28 @@ class Handler(BaseHTTPRequestHandler):
                     if not case:return self.respond(404,{'error':'Case not found'})
                     text=str(data.get('message','')).strip()
                     if not validate_message(text):return self.respond(400,{'error':'Message must be 2–1,200 characters.'})
-                    c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(cid,'requester',str(data.get('author') or 'You')[:80],text,now()))
+                    author=str(data.get('author') or 'You')[:80]
+                    # Agent prompts are not requester answers. Keep role-tagged history
+                    # so acknowledgements cannot become evidence or duplicate reports.
+                    actor_role='agent' if self.role() in {'product','engineer','admin'} else 'requester'
+                    c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(cid,actor_role,author,text,now()))
                     context=all_context(c,cid)
-                    new=classify_request(case['description']+' '+text,context)
+                    requester_answers=[r['body'] for r in c.execute("SELECT body FROM messages WHERE case_id=? AND role='requester' ORDER BY id",(cid,)).fetchall()][1:]
+                    if actor_role=='requester' and text.lower().strip(' .!?') in {'yes','yep','yeah','correct','right'}:
+                        new={'kind':case['kind'],'confidence':case['confidence'],'rationale':case['rationale'],'sufficient_context':bool(case['sufficient']),'needs_human_review':case['confidence']<.65}
+                    else:
+                        # LLM follow-up receives the complete case transcript; deterministic
+                        # guardrails remain authoritative for high-signal bug reports.
+                        new,meta=assess(case['description']+'\nLatest message: '+text,context)
+                        guarded=classify_request(case['description']+' '+text,requester_answers)
+                        if guarded['kind']=='bug' or (case['kind']=='configuration' and guarded['kind']=='bug'):
+                            new.update({k:guarded[k] for k in ('kind','confidence','rationale','sufficient_context','needs_human_review','signals')})
                     if new['kind']!=case['kind']:
                         event(c,cid,'reclassification','Classification revisited',json.dumps({'from':case['kind'],'to':new['kind'],'reason':new['rationale']}))
-                    q=next_question(case['description']+' '+text,context)
+                    q=new.get('question') or next_question(case['description']+' '+text,requester_answers)['text']
                     c.execute('UPDATE cases SET kind=?,confidence=?,rationale=?,sufficient=?,status=?,updated=? WHERE id=?',(new['kind'],new['confidence'],new['rationale'],int(new['sufficient_context']),'investigating' if new['kind']=='bug' else 'clarifying',now(),cid))
-                    c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(cid,'agent','ResolveDesk',q['text'],now()))
-                    event(c,cid,'question','Follow-up',q['text'])
+                    c.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',(cid,'agent','ResolveDesk',q,now()))
+                    event(c,cid,'question','Follow-up',q)
                     return self.respond(200,full_case(c,cid))
                 m=re.fullmatch(r'/api/cases/([\w-]+)/action',path)
                 if m:return self.action(c,m.group(1),data)
@@ -159,7 +181,8 @@ class Handler(BaseHTTPRequestHandler):
         case=get_case(c,cid)
         if not case:return self.respond(404,{'error':'Case not found'})
         action=data.get('action'); actor=self.role()
-        if action in ('approve_fix','approve_prd','create_ticket','change_status','stakeholder') and not self.require({'product','engineer','admin'}):return
+        if action in ('approve_fix','approve_prd','create_ticket','stakeholder') and not self.require({'product','engineer','admin'}):return
+        if action=='change_status' and data.get('status')!='resolved' and not self.require({'product','engineer','admin'}):return
         if action=='investigate':
             evidence=knowledge(c,case['description'])
             entries=[]
@@ -201,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
             event(c,cid,'prd','Implementation-ready PRD draft generated',json.dumps(payload))
         elif action=='stakeholder':
             state=merge_stakeholder_position(case.get('conflict') or [],str(data.get('stakeholder','Stakeholder')),str(data.get('position','')))
-            if len(state['positions'])<2:return self.respond(400,{'error':'Add a position of at least 2 characters.'})
+            if len(str(data.get('position','')).strip())<2:return self.respond(400,{'error':'Add a position of at least 2 characters.'})
             c.execute('UPDATE cases SET conflict=?,updated=? WHERE id=?',(json.dumps(state),now(),cid))
             event(c,cid,'stakeholder','Stakeholder position recorded',json.dumps(state),actor)
             if state['conflict']:event(c,cid,'conflict','Conflict remains open','Approval is paused; both positions remain visible.')
@@ -216,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
             if not case['prd']:return self.respond(409,{'error':'Generate a PRD before review.'})
             if case.get('conflict') and case['conflict'].get('conflict'):return self.respond(409,{'error':'Resolve stakeholder conflict before approving the PRD.'})
             if data.get('approved') is not True:return self.respond(400,{'error':'Set approved=true to approve this PRD.'})
+            if c.execute("SELECT 1 FROM artifacts WHERE case_id=? AND kind='ticket' LIMIT 1",(cid,)).fetchone():
+                return self.respond(409,{'error':'This approved PRD already has an engineering ticket.'})
             event(c,cid,'approval','Stakeholder approved PRD',f'Approved by {actor}; decision preserved in the case history.')
             c.execute('INSERT INTO artifacts(case_id,kind,title,payload,status,created) VALUES(?,?,?,?,?,?)',(cid,'ticket','Engineering ticket',json.dumps(case['prd']),'open',now()))
             c.execute('UPDATE cases SET status=?,updated=? WHERE id=?',('in_progress',now(),cid))

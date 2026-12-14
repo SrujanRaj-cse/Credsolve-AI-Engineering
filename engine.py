@@ -6,6 +6,8 @@ import re
 def classify_request(text: str, history: list[str] | None = None) -> dict:
     raw = (text or "").strip()
     s = raw.lower()
+    # Determine the problem domain before incidental words such as "agent" can
+    # steer an after-hours report into product discovery.
     after_hours = any(x in s for x in ("after 7 pm", "after 7pm", "after-hours", "after hours", "calling after"))
     if after_hours and any(x in s for x in ("policy allows", "approved exception", "should be allowed", "no restriction", "not a policy", "policy permits")):
         kind, confidence = "bug", 0.82
@@ -16,7 +18,7 @@ def classify_request(text: str, history: list[str] | None = None) -> dict:
     elif any(x in s for x in ("duplicate", "already reported", "same issue", "recurring")) or (history and max([len(set(re.findall(r"[a-z0-9]+", raw.lower())) & set(re.findall(r"[a-z0-9]+", h.lower()))) / max(1, len(set(re.findall(r"[a-z0-9]+", raw.lower())) | set(re.findall(r"[a-z0-9]+", h.lower())))) for h in history] or [0]) >= .72):
         kind, confidence = "duplicate", 0.74
         rationale = "This appears to refer to an existing or recurring request; compare its scope and affected cohort before merging."
-    elif any(x in s for x in ("not working", "incorrect", "wrong", "showing", "error", "failed", "slow", "not allowing", "broken", "missing")):
+    elif any(x in s for x in ("not working", "incorrect", "wrong", "showing", "error", "failed", "slow", "not allowing", "broken", "missing", "not received", "aren't received", "are not received", "doesn't match", "do not match", "don't match", "mismatch", "not matching", "numbers not received", "numbers don't match", "numbers do not match", "numbers not matching")):
         kind, confidence = "bug", 0.76
         rationale = "The report describes unexpected current behavior. Verify expected behavior, scope, timing, and evidence before proposing a fix."
     elif any(x in s for x in ("improve", "need an option", "we need", "add", "new feature", "build", "enable")):

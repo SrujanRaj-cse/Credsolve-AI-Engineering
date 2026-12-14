@@ -2,7 +2,7 @@
 import json, os, time, urllib.request, urllib.error
 from engine import classify_request, next_question
 
-MODEL = os.environ.get('GROQ_MODEL', 'llama-3.3-70b-versatile')
+MODEL = os.environ.get('GROQ_MODEL', 'openai/gpt-oss-120b')
 BASE = 'https://api.groq.com/openai/v1/chat/completions'
 
 def assess(text, history=None):

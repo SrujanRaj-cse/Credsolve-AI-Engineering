@@ -11,12 +11,12 @@
 4. Optional Groq setup:
 
    ```bash
-export GROQ_API_KEY='your-groq-api-key'
-   export GROQ_MODEL='llama-3.3-70b-versatile'
+   export GROQ_API_KEY='your-groq-api-key'
+   export GROQ_MODEL='openai/gpt-oss-120b'
    python3 app.py
    ```
 
-   The API key is read at runtime and must not be committed. The default model can be changed using `GROQ_MODEL`. Provider calls use a 12-second timeout; invalid responses or failures fall back to local policy.
+   The API key is read at runtime and must not be committed. The default model is `openai/gpt-oss-120b`; it can be changed using `GROQ_MODEL`. Provider calls use a 12-second timeout; invalid responses or failures fall back to local policy.
 5. Optional configuration: `RESOLVEDESK_DB` (SQLite file path), `HOST` (default `127.0.0.1`), `PORT` (default `8000`), and `LOG_LEVEL` (default `INFO`).
 6. To validate code and workflow behavior:
 

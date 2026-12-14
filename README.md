@@ -20,7 +20,7 @@
 Requirements: Python 3.10+; no pip packages required.
 
 ```bash
-cd /home/srujan-raj/Pictures/Credsolve
+cd /path/to/Credsolve
 python3 app.py
 ```
 
@@ -30,7 +30,7 @@ For Groq, set the key in your shell (never in source files):
 
 ```bash
 export GROQ_API_KEY='your-groq-api-key'
-export GROQ_MODEL='llama-3.3-70b-versatile'  # optional
+export GROQ_MODEL='openai/gpt-oss-120b'  # optional; default
 python3 app.py
 ```
 
