@@ -5,20 +5,21 @@ ResolveDesk is an AI-assisted operations control room. A request is a durable ca
 ## Runtime
 - Python 3.10+ standard-library HTTP server and SQLite: no third-party runtime dependencies.
 - Static responsive HTML/CSS/JavaScript served by the same origin; JSON API.
-- Groq chat completions through `urllib` with `GROQ_API_KEY` and configurable `GROQ_MODEL`; JSON mode, schema validation, and a bounded timeout. A deterministic policy engine handles offline intake and all safeguarded state transitions.
-- SQLite persists cases, messages, event/audit records, approvals, artifacts, and curated knowledge. Foreign keys and transactional context managers protect workflow changes.
+- `agent.py` runs an OpenAI-compatible tool-calling loop through `urllib`; default provider is Groq and default model is `openai/gpt-oss-120b`. `LLM_BASE_URL` and `LLM_API_KEY` allow provider swapping. Tool rounds and request timeout are bounded.
+- SQLite persists cases, messages, event/audit records, approvals, immutable PRD versions, structured tickets, and source-attributed knowledge. Foreign keys and transactional context managers protect workflow changes.
 
 ## Request lifecycle
 `intake → clarify → investigate / shape PRD → approval → validate → follow-up → resolved or escalated`
 
-Classification is revisitable as requester context arrives. Tool actions are explicit, traceable operations over the seeded sandbox and sample knowledge base. The role header enforces demonstration RBAC on protected actions. Every decision and workflow change is recorded. Proposed changes and generated tickets require human approval.
+Intake and follow-up share the case history and structured state. Facts carry sources; assumptions, open questions, decisions, asked questions, and classification reasons are persisted. Tool calls/results are written to the case trail and per-case telemetry. Local tools search curated and learned knowledge and saved cases, and can query whitelisted SQLite tables read-only. The sandbox app has a SQLite database, read-only API, JSON request logs, tests, a timezone defect, a policy-driven calling restriction, and tests that reject a simplistic date-window fix. Investigation clones it to a case-specific temporary directory. Agent patches are confined to `application.py` in that copy; up to three actual test attempts produce either an approval diff or an escalation record. Approved PRD versions create structured tickets; the local scheduler writes in-app approval, due-date, and validation reminders. It does not send external notifications. Human corrections and requester-validated outcomes enter the knowledge table with source and date; retrieval flags potential conflicts and entries older than 180 days. User records store PBKDF2 password hashes; opaque sessions are server-side and role checks use only the active session identity. Evaluation has 60 labelled text cases and can run against the live provider when an admin opts in and credentials are configured. That text-only run does not claim root-cause accuracy or executed-action safety. Every decision and workflow change is recorded.
 
 ## Safety and resilience
 - Input length/type validation, parameterized SQL, JSON errors, request logging, and bounded Groq calls.
-- Malformed, unavailable, or timed-out Groq responses fall back to local logic with provider status metadata.
-- Failed sandbox checks create an escalation and preserve failed proposals and evidence.
+- Malformed, unavailable, or timed-out provider responses fall back to local logic with per-case degraded status and reason.
+- Role checks, table allowlists, case approval checks, and sandbox path checks are enforced in tool dispatch code. Retrieved messages, documents, and tool outputs are marked as untrusted evidence in the agent instructions and are escaped in the UI.
+- Sandbox test output comes from subprocess execution of the sandbox's unittest suite. Delivery can be manually recorded for an artifact; this is not an external deployment integration.
 - Conflicts are stored as separate stakeholder positions. Approval is blocked until an explicit, attributable reconciliation is recorded; original views remain in history.
 - Knowledge is sourced from curated sample cases and rules; conflicts are explicit and human-reviewable.
 
 ## Limits
-The sandbox uses seeded synthetic service evidence rather than connecting to a real company’s logs, repositories, APIs, or deployment system. PRs and tickets are auditable local artifacts. Real integrations require credentials, scopes, identity integration, and deployment approval. Role selection is not production authentication.
+Sandbox evidence uses seeded local data rather than a real company’s logs, repositories, APIs, or deployment system. PRs and tickets are local artifacts. Accounts must be configured through `RESOLVEDESK_USERS`; real integrations require credentials, scopes, and deployment approval. Live-model repair still requires a configured provider key; if unavailable, the case escalates with baseline test output and no patch is claimed.

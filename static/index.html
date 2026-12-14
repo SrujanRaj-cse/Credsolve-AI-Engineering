@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+<section id="loginScreen" class="login-screen hidden"><form id="loginForm" class="login-card"><span class="brand-mark">R<span>·</span></span><div class="eyebrow"><span class="eyebrow-line"></span> SECURE WORKSPACE</div><h1>Sign in to ResolveDesk</h1><p>Your role and permissions come from your account session.</p><label>Username<input id="loginUsername" autocomplete="username" required></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label><p id="loginError" class="login-error" aria-live="polite"></p><button class="primary" type="submit">Sign in <span>→</span></button><div id="demoCredentials" class="demo-credentials" hidden></div><small>Accounts are configured by the workspace administrator.</small></form></section>
 <div class="app-shell">
   <aside class="sidebar">
     <a class="brand" href="#/overview" aria-label="ResolveDesk overview"><span class="brand-mark">R<span>·</span></span><span>resolve<span class="brand-light">desk</span></span></a>
@@ -30,7 +31,7 @@
     <header class="topbar">
       <div class="mobile-brand"><span class="brand-mark">R<span>·</span></span> ResolveDesk</div>
       <div class="breadcrumb" id="breadcrumb">Northstar Ops <span>/</span> <b>Overview</b></div>
-      <div class="topbar-actions"><label class="role-picker"><span>Acting as</span><select id="roleSelect" aria-label="Acting role"><option value="requester">Requester</option><option value="product">Product owner</option><option value="engineer">Engineer</option><option value="admin">Admin</option></select></label><button class="top-new-request" id="newCase"><span>＋</span> New request</button><span class="top-avatar">AR</span></div>
+      <div class="topbar-actions"><span id="signedInUser" class="signed-in-user"></span><button id="signOut" class="secondary-btn sign-out">Sign out</button><button class="top-new-request" id="newCase"><span>＋</span> New request</button><span class="top-avatar">RD</span></div>
     </header>
     <div id="pageRoot" class="page-root"><div class="page-loading">Opening your workspace…</div></div>
   </main>

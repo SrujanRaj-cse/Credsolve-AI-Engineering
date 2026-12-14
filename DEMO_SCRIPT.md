@@ -2,11 +2,11 @@
 
 ## Start
 
-Run `python3 app.py`; open `http://127.0.0.1:8000`. Show the Local policy engine status (or Groq connected if configured) and explain that all cases persist in SQLite. Pick Engineer in the role selector when demonstrating engineering actions.
+Configure `RESOLVEDESK_USERS`, run `python3 app.py`, and sign in at `http://127.0.0.1:8000`. Show the local policy engine status (or Groq connected if configured) and explain that cases persist in SQLite. Use separate configured requester and engineer accounts to demonstrate session-derived permissions.
 
 ## Scenario 1 — ambiguous collection bug (45 sec)
 
-Click **“The numbers don’t add up.”** Read the contextual question about date range and expected/actual values. Click **Run investigation**. Point to synthetic ledger/log/API evidence, memory citations, and the explicit no-production-access boundary. Click **Draft sandbox patch**, inspect the diff artifact, then **Run tests (simulate failure)**. Show expected 104 versus actual 99 and the escalation in the decision trail.
+Click **“The numbers don’t add up.”** Read the contextual question about date range and expected/actual values. Click **Reproduce in sandbox**. Show the actual API response, test output, and logs from a disposable copy. Select Engineer and run **Agent patch & run tests**. With a configured model key, inspect the retry history and diff for approval; without one, show the honest escalation and baseline test evidence.
 
 ## Scenario 2 — productivity requirement (45 sec)
 
@@ -18,11 +18,11 @@ Load **“Calls stop after 7 PM.”** Start at configuration/policy investigatio
 
 ## Scenario 4 — contradictory stakeholders (35 sec)
 
-Load **“Exports: yes or no?”** Show preserved Operations and Compliance positions and the approval pause. The PRD approval action must remain blocked while the conflict is unresolved.
+Create a request such as **“Add downloadable team reports.”** Select Product owner, add one position requiring CSV downloads and another prohibiting exports, and inspect how the system preserves both and pauses approval. Paraphrased positions with the same polarity should not pause approval.
 
 ## Scenario 5 — failed resolution (30 sec)
 
-Load **“The patch didn’t pass.”** Run the simulated failing tests. Show that the record escalates with test output, keeps the patch/evidence, and does not claim resolution. Explain that only a sandbox review packet can be approved; no production change is available.
+Load the failed-fix case, reproduce the seeded timezone mismatch, and run the repair workflow. A simplistic calendar-date patch fails the timezone-boundary/reversal tests; the agent gets at most three actual patch/test attempts. Review the diff if tests pass, or inspect the evidence-backed escalation.
 
 ## Close (20 sec)
 

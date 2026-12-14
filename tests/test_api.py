@@ -1,11 +1,13 @@
 import json, tempfile, unittest
 from pathlib import Path
 import db
+import sandbox
 from app import Handler, validate_description, validate_message
 
 class FakeHandler:
     def __init__(self, role): self.actor=role; self.result=None
     def role(self): return self.actor
+    def user_id(self): return 'anonymous'
     def require(self,allowed):
         if self.actor not in allowed: self.respond(403,{'error':'Role is not authorized for this action'}); return False
         return True
@@ -13,7 +15,9 @@ class FakeHandler:
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory(); db.DB_PATH=Path(self.tmp.name)/'test.sqlite3'; db.init_db()
+        self.tmp=tempfile.TemporaryDirectory(); self.old_sandbox_work=sandbox.WORK_ROOT
+        sandbox.WORK_ROOT=Path(self.tmp.name)/'sandboxes'; self.addCleanup(setattr,sandbox,'WORK_ROOT',self.old_sandbox_work)
+        db.DB_PATH=Path(self.tmp.name)/'test.sqlite3'; db.init_db()
         self.c=db.connect(); self.addCleanup(self.c.close); self.addCleanup(self.tmp.cleanup)
     def create_demo(self,slug):
         from app import SCENARIOS, now, event
@@ -24,10 +28,13 @@ class WorkflowTests(unittest.TestCase):
         return cid
     def action(self,cid,body,role='engineer'):
         h=FakeHandler(role); Handler.action(h,self.c,cid,body); return h.result
-    def test_failed_fix_escalates_and_persists(self):
-        cid=self.create_demo('failed-fix'); status,data=self.action(cid,{'action':'run_tests','pass':False})
-        self.assertEqual(status,200); self.assertEqual(data['status'],'escalated'); self.assertTrue(any(e['kind']=='escalation' for e in data['events']))
-        self.assertEqual(db.row_dict(self.c.execute('SELECT * FROM cases WHERE id=?',(cid,)).fetchone())['status'],'escalated')
+    def test_client_supplied_test_result_is_ignored_and_real_output_is_recorded(self):
+        cid=self.create_demo('failed-fix'); status,data=self.action(cid,{'action':'run_tests','pass':False,'output':'made up'})
+        self.assertEqual(status,200)
+        state=db.row_dict(self.c.execute('SELECT * FROM cases WHERE id=?',(cid,)).fetchone())['structured_state']
+        self.assertIn('sandbox_manual_test',state)
+        self.assertNotIn('made up',state['sandbox_manual_test']['output'])
+        self.assertEqual(state['sandbox_manual_test']['command'],'python -m unittest discover -s tests -v')
     def test_conflict_blocks_prd_approval_and_keeps_both_positions(self):
         cid=self.create_demo('conflict')
         from engine import merge_stakeholder_position
@@ -53,8 +60,11 @@ class WorkflowTests(unittest.TestCase):
         _,case=self.action(cid,{'action':'approve_prd','approved':True},'product')
         self.assertEqual(len([a for a in case['artifacts'] if a['kind']=='ticket']),1)
     def test_requester_validation_reopens_unsuccessful_delivery(self):
+        from app import now
         cid=self.create_demo('ambiguous-bug')
-        _,case=self.action(cid,{'action':'change_status','status':'resolved','validated':True,'successful':False},'product')
+        self.c.execute("UPDATE cases SET status='in_progress' WHERE id=?",(cid,))
+        self.c.execute("INSERT INTO artifacts(case_id,kind,title,payload,status,created) VALUES(?,?,?,?,?,?)",(cid,'ticket','Ticket','{}','delivered',now()))
+        _,case=self.action(cid,{'action':'change_status','status':'resolved','validated':True,'successful':False},'requester')
         self.assertEqual(case['status'],'investigating'); self.assertTrue(any(e['kind']=='reopened' for e in case['events']))
     def test_request_and_message_validation(self):
         self.assertFalse(validate_description('  bad  ')); self.assertTrue(validate_description('A detailed issue report'))
