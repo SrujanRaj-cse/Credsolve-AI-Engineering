@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, tempfile, unittest, os
 from pathlib import Path
 from unittest.mock import patch
 import db
@@ -24,6 +24,12 @@ class DisposableSandboxTests(unittest.TestCase):
         self.assertTrue(evidence['logs']['entries'])
         self.assertIn('Copied sandbox_app only',evidence['safe_scope'])
 
+    def test_sandbox_subprocess_environment_does_not_inherit_secrets(self):
+        with patch.dict('os.environ',{'GROQ_API_KEY':'must-not-leak','LLM_API_KEY':'must-not-leak','AWS_SECRET_ACCESS_KEY':'must-not-leak','PATH':os.environ.get('PATH','')}):
+            env=sandbox._sandbox_env()
+        self.assertNotIn('GROQ_API_KEY',env);self.assertNotIn('LLM_API_KEY',env);self.assertNotIn('AWS_SECRET_ACCESS_KEY',env)
+        self.assertIn('PYTHONDONTWRITEBYTECODE',env)
+
     def test_actual_tests_pass_after_correct_timezone_boundary_patch(self):
         sandbox.ensure_workspace(self.case,reset=True)
         path=sandbox.safe_file(self.case,'application.py'); source=path.read_text()
@@ -34,8 +40,8 @@ class DisposableSandboxTests(unittest.TestCase):
         self.assertTrue(result['changed']); self.assertIn('--- a/application.py',result['diff'])
         tests=run_tests(self.case)
         self.assertTrue(tests['ok'],tests['output'])
-        app=sandbox._load_app(sandbox.workdir(self.case))
-        self.assertEqual(app.collection_total(str(sandbox.workdir(self.case)/'sandbox.sqlite3'),'2026-06-01')['total_cents'],10400)
+        api=sandbox.api_query(self.case,'GET','/collections/total',{'date':'2026-06-01','timezone':'Asia/Kolkata'})
+        self.assertEqual(api['response']['total_cents'],10400)
 
     def test_naive_adjacent_utc_date_fix_fails_real_boundary_tests(self):
         sandbox.ensure_workspace(self.case,reset=True)

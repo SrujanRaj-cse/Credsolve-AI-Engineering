@@ -1,5 +1,6 @@
 import json, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 import db
 import sandbox
 from app import Handler, validate_description, validate_message
@@ -7,6 +8,7 @@ from app import Handler, validate_description, validate_message
 class FakeHandler:
     def __init__(self, role): self.actor=role; self.result=None
     def role(self): return self.actor
+    def user_id(self): return 'anonymous'
     def user_id(self): return 'anonymous'
     def require(self,allowed):
         if self.actor not in allowed: self.respond(403,{'error':'Role is not authorized for this action'}); return False
@@ -42,6 +44,14 @@ class WorkflowTests(unittest.TestCase):
         self.c.execute('UPDATE cases SET conflict=? WHERE id=?',(json.dumps(s),cid))
         self.action(cid,{'action':'prd'},'product'); status,error=self.action(cid,{'action':'approve_prd','approved':True},'product')
         self.assertEqual(status,409); self.assertIn('conflict',error['error'].lower()); self.assertEqual(len(db.row_dict(self.c.execute('SELECT * FROM cases WHERE id=?',(cid,)).fetchone())['conflict']['positions']),2)
+
+    def test_stakeholder_contradiction_failure_blocks_approval_and_preserves_positions(self):
+        cid=self.create_demo('conflict')
+        self.action(cid,{'action':'stakeholder','stakeholder':'Ops','position':'Allow exports for supervisors.'},'product')
+        with patch('agent.make_provider',side_effect=RuntimeError('offline')):
+            status,state=self.action(cid,{'action':'stakeholder','stakeholder':'Risk','position':'Exports must remain disabled for supervisors.'},'product')
+        self.assertEqual(status,200);self.assertEqual(state['conflict']['status'],'needs_human_review')
+        self.assertTrue(state['conflict']['conflict']);self.assertEqual(len(state['conflict']['positions']),2)
     def test_explicit_reconciliation_preserves_positions_and_unblocks_approval(self):
         cid=self.create_demo('conflict')
         from engine import merge_stakeholder_position

@@ -23,11 +23,11 @@ class RequirementTests(unittest.TestCase):
         prior = "Collection dashboard is showing incorrect numbers"
         self.assertEqual(classify_request(current, [prior])["kind"], "duplicate")
 
-    def test_new_policy_evidence_revisits_initial_after_hours_classification(self):
+    def test_policy_assertion_without_runtime_evidence_stays_configuration(self):
         original = classify_request("The system is not allowing agents to call customers after 7 PM. Please fix this.")
         revised = classify_request("The system is not allowing agents to call customers after 7 PM. Please fix this. Our approved policy allows this segment to call until 9 PM.")
         self.assertEqual(original["kind"], "configuration")
-        self.assertEqual(revised["kind"], "bug")
+        self.assertEqual(revised["kind"], "configuration")
 
     def test_failed_test_escalates_without_claiming_resolution(self):
         result = resolution_after_tests(passed=False, test_output="expected 104; got 99")

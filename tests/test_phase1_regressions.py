@@ -67,6 +67,26 @@ class PhaseOneRegressions(unittest.TestCase):
         handler.do_POST()
         return handler.result
 
+    def get(self,path,role='requester',user='alice'):
+        handler=DirectHandler.__new__(DirectHandler);handler.path=path;handler.command='GET';handler.headers={}
+        handler.client_address=('test',0);handler.result=None;handler.on_respond=None;handler.wfile=DirectHandler.Capture(handler)
+        token=secrets.token_urlsafe(24);digest=hashlib.sha256(token.encode()).hexdigest()
+        with db.connect() as connection:
+            connection.execute('INSERT OR REPLACE INTO users(username,display_name,role,password_hash,active,created) VALUES(?,?,?,?,1,?)',(user,user,role,'test-only',now()))
+            connection.execute('INSERT INTO sessions(token_hash,username,expires,created) VALUES(?,?,?,?)',(digest,user,now()+3600,now()))
+        handler.headers={'Cookie':f'resolvedesk_session={token}'}
+        handler.do_GET();return handler.result
+
+    def test_requesters_only_list_read_and_post_to_owned_cases(self):
+        case_id=self.create_case(owner='alice')
+        self.connection.execute('INSERT INTO cases(id,title,description,kind,status,owner_id,confidence,rationale,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',('othercase','Other','Different user case','bug','investigating','bob',.7,'Evidence',now(),now()))
+        self.connection.commit()
+        status,dashboard=self.get('/api/dashboard',user='alice')
+        self.assertEqual(status,200);self.assertEqual({item['id'] for item in dashboard['cases']},{case_id})
+        self.assertEqual(self.get('/api/cases/othercase',user='alice')[0],404)
+        self.assertEqual(self.post(f'/api/cases/othercase/messages',{'message':'Please investigate this issue.'},user='alice')[0],404)
+        self.assertEqual(self.get(f'/api/cases/{case_id}',user='alice')[0],200)
+
     def test_intake_is_committed_before_response(self):
         visible_at_response = []
         def observe(status, body):
@@ -109,7 +129,7 @@ class PhaseOneRegressions(unittest.TestCase):
         self.connection.commit()
         status, _ = self.post(f'/api/cases/{case_id}/action',
                               {'action': 'change_status', 'status': 'resolved', 'validated': True}, user='bob')
-        self.assertEqual(status, 403)
+        self.assertEqual(status, 404)
 
     def test_case_owner_can_validate_after_delivery_is_recorded(self):
         case_id = self.create_case(owner='alice')
@@ -137,9 +157,9 @@ class PhaseOneRegressions(unittest.TestCase):
         self.connection.execute('INSERT INTO messages(case_id,role,author,body,created) VALUES(?,?,?,?,?)',
                                  (case_id, 'requester', 'alice', description, now()))
         self.connection.commit()
-        self.assertEqual(self.post(f'/api/cases/{case_id}/messages', {'message': first})[1]['kind'], 'bug')
+        self.assertEqual(self.post(f'/api/cases/{case_id}/messages', {'message': first})[1]['kind'], 'configuration')
         final = self.post(f'/api/cases/{case_id}/messages', {'message': later})[1]
-        self.assertEqual(final['kind'], 'bug')
+        self.assertEqual(final['kind'], 'configuration')
 
     def test_common_failure_reports_classify_as_bugs(self):
         for text in ('WhatsApp messages not received', 'exports are failing', 'payments are lower than the ledger'):

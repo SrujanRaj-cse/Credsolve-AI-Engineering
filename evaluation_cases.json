@@ -14,7 +14,7 @@
  {"id":"config-01","text":"Outbound calls are blocked after 7 PM for this customer segment.","expected_kind":"configuration","sufficient":false},
  {"id":"config-02","text":"The dialer only permits calls during the configured local time window.","expected_kind":"configuration","sufficient":false},
  {"id":"config-03","text":"Please check whether the approved calling policy changes on holidays.","expected_kind":"configuration","sufficient":false},
- {"id":"config-04","text":"An approved exception allows calls until 9 PM, but the system blocks them at 7 PM.","expected_kind":"bug","sufficient":false},
+ {"id":"config-04","text":"An approved exception allows calls until 9 PM, but the system blocks them at 7 PM.","expected_kind":"configuration","sufficient":false},
  {"id":"config-05","text":"The region setting may be using UTC instead of the customer timezone.","expected_kind":"configuration","sufficient":false},
  {"id":"config-06","text":"Agents cannot call after 7pm; is this our policy or a dialer setting?","expected_kind":"configuration","sufficient":false},
  {"id":"feature-01","text":"We need an option to schedule recurring exports.","expected_kind":"feature","sufficient":false},

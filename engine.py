@@ -9,12 +9,9 @@ def classify_request(text: str, history: list[str] | None = None) -> dict:
     # Determine the problem domain before incidental words such as "agent" can
     # steer an after-hours report into product discovery.
     after_hours = any(x in s for x in ("after 7 pm", "after 7pm", "at 7 pm", "at 7pm", "7 pm", "7pm", "after-hours", "after hours", "calling after", "calling-hours", "calling hours", "calling window"))
-    if after_hours and any(x in s for x in ("policy allows", "approved exception", "should be allowed", "no restriction", "not a policy", "policy permits")):
-        kind, confidence = "bug", 0.82
-        rationale = "New evidence says the active policy permits this call window; revisit the initial configuration hypothesis and reproduce the unexpected block."
-    elif after_hours:
+    if after_hours:
         kind, confidence = "configuration", 0.78
-        rationale = "A time-window restriction can be a compliance policy or dialer configuration; verify the active rule before treating it as a defect."
+        rationale = "A time-window restriction is a compliance policy or dialer configuration until sandbox evidence shows runtime behavior contradicts the active rule."
     elif any(x in s for x in ("duplicate", "already reported", "same issue", "recurring issue", "issue is recurring")) or ("recurring" in s and any(x in s for x in ("mismatch", "failure", "error", "incident", "issue", "bug"))) or (history and max([len(set(re.findall(r"[a-z0-9]+", raw.lower())) & set(re.findall(r"[a-z0-9]+", h.lower()))) / max(1, len(set(re.findall(r"[a-z0-9]+", raw.lower())) | set(re.findall(r"[a-z0-9]+", h.lower())))) for h in history] or [0]) >= .72):
         kind, confidence = "duplicate", 0.74
         rationale = "This appears to refer to an existing or recurring request; compare its scope and affected cohort before merging."

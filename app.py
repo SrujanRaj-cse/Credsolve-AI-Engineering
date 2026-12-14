@@ -6,7 +6,6 @@ from http.cookies import SimpleCookie
 from datetime import datetime, timedelta, timezone
 from db import connect, init_db, row_dict
 from engine import classify_request, next_question, resolution_after_tests, merge_stakeholder_position, reconcile_stakeholder_conflict, make_prd
-from llm import assess, ask
 from agent import run_agent, run_sandbox_resolution
 
 ROOT=Path(__file__).parent
@@ -140,13 +139,20 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/health': return self.respond(200,{'ok':True,'service':'ResolveDesk','provider':'groq configured' if (os.getenv('LLM_API_KEY') or os.getenv('GROQ_API_KEY')) else 'degraded local fallback','model':os.getenv('LLM_MODEL','openai/gpt-oss-120b')})
                 if not identity:return self.respond(401,{'error':'Sign in to access this workspace.'})
                 if path=='/api/dashboard':
-                    cases=[row_dict(r) for r in c.execute('SELECT * FROM cases ORDER BY updated DESC').fetchall()]
+                    if self.role()=='requester':cases=[row_dict(r) for r in c.execute('SELECT * FROM cases WHERE owner_id=? ORDER BY updated DESC',(self.user_id(),)).fetchall()]
+                    else:cases=[row_dict(r) for r in c.execute('SELECT * FROM cases ORDER BY updated DESC').fetchall()]
                     counts={s:c.execute('SELECT count(*) n FROM cases WHERE status=?',(s,)).fetchone()['n'] for s in ['clarifying','investigating','awaiting_approval','in_progress','escalated','resolved']}
-                    return self.respond(200,{'cases':cases,'counts':counts,'knowledge':c.execute('SELECT count(*) n FROM knowledge').fetchone()['n'],'provider':'groq configured' if (os.getenv('LLM_API_KEY') or os.getenv('GROQ_API_KEY')) else 'degraded local fallback'})
+                    if self.role()=='requester':counts={s:c.execute('SELECT count(*) n FROM cases WHERE status=? AND owner_id=?',(s,self.user_id())).fetchone()['n'] for s in counts}
+                    knowledge_count=c.execute('SELECT count(*) n FROM knowledge').fetchone()['n'] if self.role()!='requester' else c.execute('SELECT count(*) n FROM knowledge WHERE case_id IS NULL OR case_id IN (SELECT id FROM cases WHERE owner_id=?)',(self.user_id(),)).fetchone()['n']
+                    return self.respond(200,{'cases':cases,'counts':counts,'knowledge':knowledge_count,'provider':'groq configured' if (os.getenv('LLM_API_KEY') or os.getenv('GROQ_API_KEY')) else 'degraded local fallback'})
                 m=re.fullmatch(r'/api/cases/([\w-]+)',path)
                 if m:
-                    data=full_case(c,m.group(1)); return self.respond(200,data) if data else self.respond(404,{'error':'Case not found'})
-                if path=='/api/knowledge': return self.respond(200,{'items':[_knowledge_view(r) for r in c.execute('SELECT * FROM knowledge ORDER BY created DESC').fetchall()]})
+                    data=full_case(c,m.group(1))
+                    if data and self.role()=='requester' and data.get('owner_id')!=self.user_id():data=None
+                    return self.respond(200,data) if data else self.respond(404,{'error':'Case not found'})
+                if path=='/api/knowledge':
+                    rows=c.execute('SELECT * FROM knowledge ORDER BY created DESC').fetchall() if self.role()!='requester' else c.execute('SELECT * FROM knowledge WHERE case_id IS NULL OR case_id IN (SELECT id FROM cases WHERE owner_id=?) ORDER BY created DESC',(self.user_id(),)).fetchall()
+                    return self.respond(200,{'items':[_knowledge_view(r) for r in rows]})
                 if path=='/api/evaluation':
                     from evaluation import run_evaluation
                     live=urlparse(self.path).query=='live=1'
@@ -222,6 +228,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not m:return self.respond(404,{'error':'Route not found'})
                     cid=m.group(1); case=get_case(c,cid)
                     if not case:return self.respond(404,{'error':'Case not found'})
+                    if self.role()=='requester' and case.get('owner_id')!=self.user_id():return self.respond(404,{'error':'Case not found'})
                     text=str(data.get('message','')).strip()
                     if not validate_message(text):return self.respond(400,{'error':'Message must be 2–1,200 characters.'})
                     author=str(data.get('author') or 'You')[:80]
@@ -256,6 +263,8 @@ class Handler(BaseHTTPRequestHandler):
     def action(self,c,cid,data):
         case=get_case(c,cid)
         if not case:return self.respond(404,{'error':'Case not found'})
+        if self.role()=='requester' and self.user_id()!=case.get('owner_id','anonymous'):
+            return self.respond(404,{'error':'Case not found'})
         action=data.get('action'); actor=self.role()
         if action in ('approve_fix','approve_prd','create_ticket','stakeholder') and not self.require({'product','engineer','admin'}):return
         if action=='change_status' and data.get('status')!='resolved' and not self.require({'product','engineer','admin'}):return
@@ -309,9 +318,12 @@ class Handler(BaseHTTPRequestHandler):
         elif action=='stakeholder':
             state=merge_stakeholder_position(case.get('conflict') or [],str(data.get('stakeholder','Stakeholder')),str(data.get('position','')))
             if len(str(data.get('position','')).strip())<2:return self.respond(400,{'error':'Add a position of at least 2 characters.'})
+            from agent import detect_stakeholder_conflict
+            review=detect_stakeholder_conflict(state['positions'])
+            state.update(review);state['approved']=not state['conflict']
             c.execute('UPDATE cases SET conflict=?,updated=? WHERE id=?',(json.dumps(state),now(),cid))
             event(c,cid,'stakeholder','Stakeholder position recorded',json.dumps(state),actor)
-            if state['conflict']:event(c,cid,'conflict','Conflict remains open','Approval is paused; both positions remain visible.')
+            if state['conflict']:event(c,cid,'conflict','Conflict review is open',state.get('rationale','Approval is paused; all positions remain visible.'))
         elif action=='reconcile_conflict':
             if not self.require({'product','admin'}):return
             try: state=reconcile_stakeholder_conflict(case.get('conflict') or {},str(data.get('resolution','')),actor)
