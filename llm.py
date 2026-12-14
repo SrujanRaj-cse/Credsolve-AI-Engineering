@@ -1,5 +1,7 @@
 """Small, bounded Groq adapter. Local policy remains available when the provider is absent."""
 import json, os, time, urllib.request, urllib.error
+from env_config import load_local_env
+load_local_env()
 from engine import classify_request, next_question
 
 MODEL = os.environ.get('GROQ_MODEL', 'openai/gpt-oss-120b')

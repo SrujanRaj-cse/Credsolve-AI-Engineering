@@ -6,6 +6,8 @@ is added. Tool permissions and input validation live here, outside model prompts
 from __future__ import annotations
 import json, os, time, urllib.request, urllib.error, re
 from pathlib import Path
+from env_config import load_local_env
+load_local_env()
 from engine import classify_request, next_question, make_prd
 
 MAX_TURNS = 4

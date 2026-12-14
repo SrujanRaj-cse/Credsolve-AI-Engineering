@@ -4,6 +4,8 @@ from pathlib import Path
 import json, logging, mimetypes, os, re, time, uuid, traceback
 from http.cookies import SimpleCookie
 from datetime import datetime, timedelta, timezone
+from env_config import load_local_env
+load_local_env()
 from db import connect, init_db, row_dict
 from engine import classify_request, next_question, resolution_after_tests, merge_stakeholder_position, reconcile_stakeholder_conflict, make_prd
 from agent import run_agent, run_sandbox_resolution

@@ -2,6 +2,8 @@
 import json, os, statistics, time
 import sqlite3
 from pathlib import Path
+from env_config import load_local_env
+load_local_env()
 from engine import classify_request, next_question, resolution_after_tests, merge_stakeholder_position
 
 DATA=Path(__file__).with_name('evaluation_cases.json')
