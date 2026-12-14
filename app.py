@@ -44,7 +44,7 @@ def knowledge(c,text):
         words=set(re.findall(r'[a-z0-9]+',(r['title']+' '+r['body']).lower()))
         score=len(terms & words)/max(len(terms),1)
         if score>0.05: ranked.append((score,dict(r)))
-    return [x[1] for x in sorted(ranked,reverse=True)[:4]]
+    return [item[1] for item in sorted(ranked, key=lambda item: (-item[0], item[1]['id']))[:4]]
 
 class Handler(BaseHTTPRequestHandler):
     server_version='ResolveDesk/1.0'

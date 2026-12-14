@@ -12,7 +12,7 @@ python3 -m evaluation
 ## Recorded local result
 
 - Policy evaluation: **12/12 checks passed (1.00)**.
-- Unit tests: **17 tests passed** (classification, reclassification, context questions, conflict preservation, escalation, DB persistence, approval gates, reopen behavior, and input validation).
+- Unit tests: **18 tests passed** (classification, reclassification, context questions, conflict preservation, escalation, DB persistence, approval gates, reopen behavior, input validation, and equal-score knowledge retrieval).
 - Python modules compile; `node --check static/app.js` passes.
 - Local HTTP server and browser smoke check were blocked because this environment rejects TCP socket binding. Groq live quality was not evaluated because no API key was available.
 
