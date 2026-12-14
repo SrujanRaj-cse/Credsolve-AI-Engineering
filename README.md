@@ -4,6 +4,7 @@
 
 ## What works
 
+- A larger, multi-screen interface: overview, full-width inbox, dedicated case workspace, knowledge base, and evaluation lab. Mobile navigation and responsive layouts are included.
 - Natural-language intake with Groq structured classification when configured; a deterministic local fallback works without credentials.
 - Persistent SQLite cases, cross-message context, decision/action timeline, sample knowledge retrieval, and visible confidence/provider metadata.
 - Distinction across bug, feature, enhancement, configuration/operations, and duplicate requests; new evidence can revise an earlier classification.
